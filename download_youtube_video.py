@@ -3,14 +3,21 @@ YouTube Video Downloader Script
 Downloads YouTube videos for ADAS system processing
 """
 
+import json
 import os
 import sys
 import time
 from pathlib import Path
 
 
-def download_youtube_video(url, output_dir="data", quality="best", 
-                          start_time=0, duration=None, speed=1.0):
+def download_youtube_video(
+    url,
+    output_dir="data",
+    quality="best",
+    start_time=0,
+    duration=None,
+    speed=1.0,
+):
     """
     Download YouTube video using yt-dlp and optionally process it
     
@@ -27,6 +34,28 @@ def download_youtube_video(url, output_dir="data", quality="best",
     """
     # Create output directory
     os.makedirs(output_dir, exist_ok=True)
+
+    # Simple cache: if we already produced the processed file for the same params, reuse it.
+    # This prevents re-downloading multi-GB videos on every run.
+    final_path = os.path.join(output_dir, "youtube_video.mp4")
+    meta_path = os.path.join(output_dir, "youtube_video.meta.json")
+    wanted_meta = {
+        "url": url,
+        "quality": quality,
+        "start_time": int(start_time),
+        "duration": None if duration is None else int(duration),
+        "speed": float(speed),
+    }
+    if os.path.exists(final_path) and os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+            if existing == wanted_meta:
+                print(f"✓ Using cached processed video: {final_path}")
+                return final_path
+        except Exception:
+            # Ignore cache read errors and continue normally
+            pass
     
     # Check if yt-dlp is installed
     try:
@@ -44,8 +73,8 @@ def download_youtube_video(url, output_dir="data", quality="best",
     else:
         existing_files = {}
     
-    # Configure yt-dlp options
-    # Let yt-dlp use its default naming, then we'll rename
+    # Configure yt-dlp options (download full video once; we trim/speed via ffmpeg afterward).
+    # NOTE: Many YouTube videos are HLS; the "best" format can be huge (multi-GB).
     ydl_opts = {
         'format': quality,
         'outtmpl': os.path.join(output_dir, '%(title)s.%(ext)s'),
@@ -130,12 +159,14 @@ def download_youtube_video(url, output_dir="data", quality="best",
                     if project_root not in sys.path:
                         sys.path.insert(0, project_root)
                     from utils.video_processor import process_video
-                    
-                    final_path = os.path.join(output_dir, "youtube_video.mp4")
-                    success = process_video(downloaded_file, final_path, 
-                                          start_time=start_time, 
-                                          duration=duration, 
-                                          speed=speed)
+
+                    success = process_video(
+                        downloaded_file,
+                        final_path,
+                        start_time=start_time,
+                        duration=duration,
+                        speed=speed,
+                    )
                     
                     if success:
                         # Remove temporary file
@@ -162,6 +193,14 @@ def download_youtube_video(url, output_dir="data", quality="best",
                         os.rename(downloaded_file, standard_path)
                         downloaded_file = standard_path
                 
+                # Write meta for caching
+                if downloaded_file == final_path:
+                    try:
+                        with open(meta_path, "w", encoding="utf-8") as f:
+                            json.dump(wanted_meta, f, ensure_ascii=False, indent=2)
+                    except Exception:
+                        pass
+
                 print(f"\n✓ Video downloaded and processed successfully!")
                 print(f"  Saved to: {downloaded_file}")
                 return downloaded_file

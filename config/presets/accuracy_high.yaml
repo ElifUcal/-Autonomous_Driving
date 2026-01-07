@@ -1,0 +1,99 @@
+preset: accuracy_high
+
+runtime:
+  target_fps: 20
+  threaded_reader: true
+  resize:
+    enabled: true
+    width: 1280
+
+debug:
+  enabled: false
+  show_fps: true
+  show_hud: true
+  show_rois: false
+  show_lane_debug: false
+  show_light_debug: false
+
+lane:
+  enabled: true
+  roi_y_start: 0.50
+  clahe:
+    enabled: true
+    clip_limit: 2.5
+    tile_grid_size: [8, 8]
+  sobel:
+    enabled: true
+    thresh: [20, 120]
+  color:
+    white_l_thresh: 200
+    yellow_h_thresh: [15, 35]
+    yellow_s_thresh: [80, 255]
+  morph:
+    kernel: [5, 5]
+    close_iter: 2
+    open_iter: 1
+  perspective:
+    src: [[200, 720], [580, 460], [700, 460], [1100, 720]]
+    dst: [[300, 720], [300, 0], [980, 0], [980, 720]]
+  sliding_window:
+    nwindows: 10
+    margin: 110
+    minpix: 40
+  recovery:
+    enabled: true
+    margin: 80
+  smoothing:
+    ema_alpha: 0.15
+    outlier_max_jump_px: 120
+  meters:
+    xm_per_pix: 0.005285  # ~3.7/700
+    ym_per_pix: 0.041666  # ~30/720
+  draw:
+    lane_color: [255, 255, 255]
+    thickness: 7
+    fill: false
+    center_line: false
+
+traffic_light:
+  enabled: true
+  model: yolov8n.pt
+  imgsz_small: 960
+  imgsz_large: 1280
+  conf: 0.18
+  iou: 0.5
+  infer_every: 1
+  roi:
+    # lights tend to be in upper half; we search multi-scale in upper-middle
+    y_end: 0.55
+    focus_box: [0.20, 0.00, 0.80, 0.55] # x1,y1,x2,y2 ratios
+  hsv_verify:
+    enabled: true
+    min_coverage: 0.03
+    sat_min: 80
+    val_min: 80
+  tracking:
+    enabled: true
+    hold_frames: 10
+    iou_match: 0.3
+    state_window: 7
+
+signs:
+  enabled: true
+  model: yolov8n.pt
+  imgsz: 960
+  conf: 0.35
+  iou: 0.45
+  infer_every: 2
+  classes: [11]  # stop sign in COCO
+
+objects:
+  enabled: true
+  model: yolov8n.pt
+  imgsz: 640
+  conf: 0.45
+  iou: 0.45
+  infer_every: 3
+  classes: [0, 1, 2, 3, 5, 7]
+
+

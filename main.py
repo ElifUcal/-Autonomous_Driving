@@ -13,12 +13,19 @@ import re
 # Add project root to path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from modules.lane_detection import LaneDetector
+# Lane detection removed - focusing on object/traffic light/sign detection only
 from modules.traffic_sign_detection import TrafficSignDetector
 from modules.object_detection import ObjectDetector
 from modules.decision_engine import DecisionEngine
 from utils.visualization import draw_hud
 from config import VIDEO_PATH, OUTPUT_PATH
+
+# V2 imports (optional, config-based)
+try:
+    from src.config.load_config import load_preset
+    USE_V2_CONFIGS = True
+except ImportError:
+    USE_V2_CONFIGS = False
 
 
 class ADASSystem:
@@ -27,23 +34,31 @@ class ADASSystem:
     Main pipeline that integrates all modules
     """
     
-    def __init__(self, video_path=None, output_path=None):
+    def __init__(self, video_path=None, output_path=None, config_preset="balanced"):
         """
         Initialize ADAS System
         
         Args:
             video_path: Path to input video file
             output_path: Path to save output video
+            config_preset: Config preset to load (balanced, accuracy_high, speed_high)
         """
         self.video_path = video_path or VIDEO_PATH
         self.output_path = output_path or OUTPUT_PATH
         
-        # Initialize all modules
-        print("Initializing ADAS System...")
-        print("Loading modules...")
+        # Load config
+        self.config = None
+        if USE_V2_CONFIGS:
+            try:
+                self.config = load_preset(config_preset)
+                print(f"✓ Loaded config preset: {config_preset}")
+            except Exception as e:
+                print(f"Warning: Could not load config preset: {e}")
+                print("Falling back to default config...")
         
-        self.lane_detector = LaneDetector()
-        print("✓ Lane Detection Module loaded")
+        # Initialize modules (NO LANE DETECTION - simplified ADAS)
+        print("\nInitializing ADAS System (Object/Traffic Light/Sign Detection)...")
+        print("Loading modules...")
         
         self.traffic_sign_detector = TrafficSignDetector()
         print("✓ Traffic Sign Detection Module loaded")
@@ -120,9 +135,6 @@ class ADASSystem:
                     
                     frame_count += 1
                     
-                    # Process frame through all modules
-                    processed_frame = self.process_frame(frame)
-                    
                     # Calculate FPS
                     current_time = time.time()
                     elapsed = current_time - start_time
@@ -132,9 +144,12 @@ class ADASSystem:
                         fps_history.pop(0)
                     avg_fps = np.mean(fps_history) if fps_history else 0
                     
-                    # Display frame number
+                    # Process frame through all modules (with FPS for HUD)
+                    processed_frame = self.process_frame_with_fps(frame, avg_fps)
+                    
+                    # Display frame number (bottom right)
                     cv2.putText(processed_frame, f"Frame: {frame_count}/{total_frames}",
-                               (10, height - 20), cv2.FONT_HERSHEY_SIMPLEX,
+                               (width - 200, height - 20), cv2.FONT_HERSHEY_SIMPLEX,
                                0.6, (255, 255, 255), 2)
                     
                     # Save frame if needed
@@ -182,7 +197,7 @@ class ADASSystem:
     
     def process_frame(self, frame):
         """
-        Process a single frame through all modules
+        Process a single frame through all modules (NO LANE DETECTION)
         
         Args:
             frame: Input BGR frame
@@ -190,40 +205,46 @@ class ADASSystem:
         Returns:
             processed_frame: Frame with all annotations and HUD
         """
-        # Module 1: Lane Detection
-        lane_frame, lane_info = self.lane_detector.process_frame(frame.copy())
-        
-        # Module 2: Traffic Sign Detection
-        sign_frame, sign_info = self.traffic_sign_detector.process_frame(frame.copy())
-        
-        # Module 3: Object Detection
-        detection_frame, detection_info = self.object_detector.process_frame(frame.copy())
-        
-        # Combine all visualizations
         processed_frame = frame.copy()
+
+        # Module 1: Traffic Sign / Light Detection
+        processed_frame, sign_info = self.traffic_sign_detector.process_frame(processed_frame)
+
+        # Module 2: Object Detection
+        processed_frame, detection_info = self.object_detector.process_frame(processed_frame)
         
-        # Overlay lane detection (semi-transparent)
-        if lane_frame is not None:
-            lane_mask = np.any(lane_frame != frame, axis=2)
-            processed_frame[lane_mask] = lane_frame[lane_mask]
+        # Decision Engine: Combine all information and generate warnings (NO lane_info)
+        warnings, info = self.decision_engine.process(None, sign_info, detection_info)
+
+        # Draw HUD (updated for simplified ADAS)
+        processed_frame = draw_hud(processed_frame, warnings, info, fps=None)
         
-        # Overlay traffic sign detections
-        if sign_frame is not None:
-            # Merge traffic sign annotations
-            sign_mask = np.any(sign_frame != frame, axis=2)
-            processed_frame[sign_mask] = sign_frame[sign_mask]
+        return processed_frame
+    
+    def process_frame_with_fps(self, frame, fps):
+        """
+        Process frame with FPS for HUD display
         
-        # Overlay object detections
-        if detection_frame is not None:
-            # Merge object detection annotations
-            det_mask = np.any(detection_frame != frame, axis=2)
-            processed_frame[det_mask] = detection_frame[det_mask]
+        Args:
+            frame: Input frame
+            fps: Current FPS value
+            
+        Returns:
+            processed_frame: Frame with annotations
+        """
+        processed_frame = frame.copy()
+
+        # Module 1: Traffic Sign / Light Detection
+        processed_frame, sign_info = self.traffic_sign_detector.process_frame(processed_frame)
+
+        # Module 2: Object Detection
+        processed_frame, detection_info = self.object_detector.process_frame(processed_frame)
         
-        # Decision Engine: Combine all information and generate warnings
-        warnings, info = self.decision_engine.process(lane_info, sign_info, detection_info)
-        
-        # Draw HUD
-        processed_frame = draw_hud(processed_frame, warnings, info)
+        # Decision Engine: Combine all information and generate warnings (NO lane_info)
+        warnings, info = self.decision_engine.process(None, sign_info, detection_info)
+
+        # Draw HUD with FPS
+        processed_frame = draw_hud(processed_frame, warnings, info, fps=fps)
         
         return processed_frame
     
@@ -323,6 +344,12 @@ def main():
         action='store_true',
         help='Save output video'
     )
+    parser.add_argument(
+        '--config',
+        type=str,
+        default='balanced',
+        help='Config preset: balanced|accuracy_high|speed_high (default: balanced)'
+    )
     
     args = parser.parse_args()
     
@@ -345,7 +372,7 @@ def main():
     
     output_path = args.output if args.output else OUTPUT_PATH
     
-    adas = ADASSystem(video_path=video_path, output_path=output_path)
+    adas = ADASSystem(video_path=video_path, output_path=output_path, config_preset=args.config)
     
     # Process based on mode
     if args.webcam:

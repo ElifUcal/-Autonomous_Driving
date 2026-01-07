@@ -1,10 +1,13 @@
 """
-Video processing utilities for cropping and speed adjustment
+Video processing utilities for cropping and speed adjustment.
+
+Notes:
+- We use ffmpeg for trimming + speed changes.
+- For speed changes we must re-encode video (setpts), so processing can take time.
 """
 
 import os
 import subprocess
-import sys
 
 
 def check_ffmpeg():
@@ -23,7 +26,14 @@ def check_ffmpeg():
         return False
 
 
-def process_video(input_path, output_path, start_time=0, duration=None, speed=1.0):
+def process_video(
+    input_path,
+    output_path,
+    start_time=0,
+    duration=None,
+    speed=1.0,
+    preset="veryfast",
+):
     """
     Process video: crop and adjust speed using ffmpeg
     
@@ -56,7 +66,18 @@ def process_video(input_path, output_path, start_time=0, duration=None, speed=1.
     start_str = f"{start_hours:02d}:{start_minutes:02d}:{start_seconds:02d}"
     
     # Build ffmpeg command
-    cmd = ['ffmpeg', '-i', input_path, '-ss', start_str]
+    # -stats prints periodic progress; don't capture output so user can see it.
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-stats",
+        "-loglevel",
+        "warning",
+        "-i",
+        input_path,
+        "-ss",
+        start_str,
+    ]
     
     # Add duration if specified
     if duration is not None:
@@ -86,7 +107,8 @@ def process_video(input_path, output_path, start_time=0, duration=None, speed=1.
         cmd.extend(['-filter:v', video_filter, '-filter:a', audio_filter])
     
     # Output file
-    cmd.extend(['-c:v', 'libx264', '-c:a', 'aac', '-y', output_path])
+    # Use a faster preset so the 10min segment doesn't take forever to encode.
+    cmd.extend(["-c:v", "libx264", "-preset", preset, "-c:a", "aac", "-y", output_path])
     
     try:
         print(f"Processing video: {input_path}")
@@ -97,18 +119,14 @@ def process_video(input_path, output_path, start_time=0, duration=None, speed=1.
         print(f"  Output: {output_path}")
         print()
         
-        result = subprocess.run(cmd, 
-                              capture_output=True, 
-                              text=True,
-                              check=True)
+        subprocess.run(cmd, check=True)
         
         print("✓ Video processed successfully!")
         return True
         
     except subprocess.CalledProcessError as e:
         print(f"Error processing video: {e}")
-        if e.stderr:
-            print(f"ffmpeg error: {e.stderr}")
+        print("If you don't see progress, ensure ffmpeg is installed and accessible in PATH.")
         return False
 
 

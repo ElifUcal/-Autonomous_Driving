@@ -1,0 +1,98 @@
+preset: speed_high
+
+runtime:
+  target_fps: 30
+  threaded_reader: true
+  resize:
+    enabled: true
+    width: 854  # ~480p
+
+debug:
+  enabled: false
+  show_fps: true
+  show_hud: true
+  show_rois: false
+  show_lane_debug: false
+  show_light_debug: false
+
+lane:
+  enabled: true
+  roi_y_start: 0.58
+  clahe:
+    enabled: true
+    clip_limit: 1.8
+    tile_grid_size: [8, 8]
+  sobel:
+    enabled: false
+    thresh: [25, 110]
+  color:
+    white_l_thresh: 210
+    yellow_h_thresh: [15, 35]
+    yellow_s_thresh: [100, 255]
+  morph:
+    kernel: [5, 5]
+    close_iter: 1
+    open_iter: 0
+  perspective:
+    src: [[200, 720], [580, 460], [700, 460], [1100, 720]]
+    dst: [[300, 720], [300, 0], [980, 0], [980, 720]]
+  sliding_window:
+    nwindows: 8
+    margin: 85
+    minpix: 60
+  recovery:
+    enabled: true
+    margin: 60
+  smoothing:
+    ema_alpha: 0.28
+    outlier_max_jump_px: 180
+  meters:
+    xm_per_pix: 0.005285
+    ym_per_pix: 0.041666
+  draw:
+    lane_color: [255, 255, 255]
+    thickness: 5
+    fill: false
+    center_line: false
+
+traffic_light:
+  enabled: true
+  model: yolov8n.pt
+  imgsz_small: 640
+  imgsz_large: 640
+  conf: 0.25
+  iou: 0.5
+  infer_every: 2
+  roi:
+    y_end: 0.50
+    focus_box: [0.25, 0.00, 0.75, 0.50]
+  hsv_verify:
+    enabled: true
+    min_coverage: 0.04
+    sat_min: 100
+    val_min: 100
+  tracking:
+    enabled: true
+    hold_frames: 10
+    iou_match: 0.25
+    state_window: 5
+
+signs:
+  enabled: true
+  model: yolov8n.pt
+  imgsz: 640
+  conf: 0.45
+  iou: 0.45
+  infer_every: 5
+  classes: [11]
+
+objects:
+  enabled: true
+  model: yolov8n.pt
+  imgsz: 640
+  conf: 0.55
+  iou: 0.45
+  infer_every: 5
+  classes: [0, 1, 2, 3, 5, 7]
+
+

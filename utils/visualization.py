@@ -9,12 +9,12 @@ from config import DISPLAY_CONFIG
 
 def draw_hud(image, warnings, info, fps=None):
     """
-    Draw Head-Up Display (HUD) on the image
+    Draw Head-Up Display (HUD) on the image (Simplified - NO LANE DETECTION)
     
     Args:
         image: Input frame
         warnings: List of warning messages
-        info: Dictionary with info data (lane_offset, speed_limit, etc.)
+        info: Dictionary with info data (traffic_light, speed_limit, nearest_objects)
         fps: FPS value to display
         
     Returns:
@@ -23,11 +23,13 @@ def draw_hud(image, warnings, info, fps=None):
     overlay = image.copy()
     height, width = image.shape[:2]
     
-    # Draw semi-transparent overlay
-    cv2.rectangle(overlay, (10, 10), (width - 10, 150), (0, 0, 0), -1)
+    # Draw semi-transparent overlay (top-left)
+    hud_width = 350
+    hud_height = 180
+    cv2.rectangle(overlay, (10, 10), (hud_width, hud_height), (0, 0, 0), -1)
     cv2.addWeighted(overlay, DISPLAY_CONFIG["hud_alpha"], image, 1 - DISPLAY_CONFIG["hud_alpha"], 0, image)
     
-    y_offset = 30
+    y_offset = 35
     font = cv2.FONT_HERSHEY_SIMPLEX
     
     # Display FPS
@@ -36,32 +38,79 @@ def draw_hud(image, warnings, info, fps=None):
                    font, DISPLAY_CONFIG["font_scale"], (255, 255, 255), 
                    DISPLAY_CONFIG["font_thickness"])
         y_offset += 30
+    elif DISPLAY_CONFIG["show_fps"]:
+        cv2.putText(image, "FPS: --", (20, y_offset), 
+                   font, DISPLAY_CONFIG["font_scale"], (255, 255, 255), 
+                   DISPLAY_CONFIG["font_thickness"])
+        y_offset += 30
     
-    # Display warnings
-    if DISPLAY_CONFIG["show_warnings"] and warnings:
-        for warning in warnings:
-            cv2.putText(image, f"WARNING: {warning}", (20, y_offset),
-                       font, DISPLAY_CONFIG["font_scale"], 
-                       DISPLAY_CONFIG["warning_color"], 
+    # Display Traffic Light State
+    if info and "traffic_light" in info:
+        light_state = info["traffic_light"]
+        if light_state:
+            # Color coding for light state
+            if light_state.upper() == "RED":
+                color = (0, 0, 255)  # Red
+            elif light_state.upper() == "YELLOW":
+                color = (0, 255, 255)  # Yellow
+            elif light_state.upper() == "GREEN":
+                color = (0, 255, 0)  # Green
+            else:
+                color = (128, 128, 128)  # Gray for UNKNOWN
+            
+            cv2.putText(image, f"Traffic Light: {light_state}", (20, y_offset),
+                       font, DISPLAY_CONFIG["font_scale"] * 0.8,
+                       color,
                        DISPLAY_CONFIG["font_thickness"])
-            y_offset += 30
+        else:
+            cv2.putText(image, "Traffic Light: None", (20, y_offset),
+                       font, DISPLAY_CONFIG["font_scale"] * 0.8,
+                       (128, 128, 128),
+                       DISPLAY_CONFIG["font_thickness"])
+        y_offset += 30
     
-    # Display info
-    if info:
-        info_text = []
-        if "lane_offset" in info:
-            info_text.append(f"Lane Offset: {info['lane_offset']:.1f} px")
-        if "speed_limit" in info:
-            info_text.append(f"Speed Limit: {info['speed_limit']} km/h")
-        if "traffic_light" in info:
-            info_text.append(f"Traffic Light: {info['traffic_light']}")
-        
-        for text in info_text:
-            cv2.putText(image, text, (20, y_offset),
+    # Display Speed Limit
+    if info and "speed_limit" in info:
+        speed_limit = info["speed_limit"]
+        if speed_limit:
+            cv2.putText(image, f"Speed Limit: {speed_limit}", (20, y_offset),
                        font, DISPLAY_CONFIG["font_scale"] * 0.8,
                        DISPLAY_CONFIG["info_color"],
                        DISPLAY_CONFIG["font_thickness"])
-            y_offset += 25
+        else:
+            cv2.putText(image, "Speed Limit: None", (20, y_offset),
+                       font, DISPLAY_CONFIG["font_scale"] * 0.8,
+                       (128, 128, 128),
+                       DISPLAY_CONFIG["font_thickness"])
+        y_offset += 30
+    
+    # Display Nearest Objects Count
+    if info and "nearest_objects" in info:
+        nearest = info["nearest_objects"]
+        objects_text = f"Nearest Objects: Cars:{nearest.get('cars', 0)} Ped:{nearest.get('pedestrians', 0)} Bike:{nearest.get('bicycles', 0)}"
+        cv2.putText(image, objects_text, (20, y_offset),
+                   font, DISPLAY_CONFIG["font_scale"] * 0.7,
+                   DISPLAY_CONFIG["info_color"],
+                   DISPLAY_CONFIG["font_thickness"] - 1)
+    
+    # Display warnings (large, prominent, centered or bottom-center)
+    if DISPLAY_CONFIG["show_warnings"] and warnings:
+        warning_y = height - 100  # Bottom of screen
+        for i, warning in enumerate(warnings):
+            # Large, bold warning text
+            text_size, _ = cv2.getTextSize(warning, cv2.FONT_HERSHEY_SIMPLEX, 1.2, 3)
+            text_x = (width - text_size[0]) // 2  # Centered
+            
+            # Draw background for better visibility
+            cv2.rectangle(image, 
+                         (text_x - 10, warning_y - text_size[1] - 10),
+                         (text_x + text_size[0] + 10, warning_y + 10),
+                         (0, 0, 0), -1)
+            
+            cv2.putText(image, warning, (text_x, warning_y),
+                       cv2.FONT_HERSHEY_SIMPLEX, 1.2,
+                       DISPLAY_CONFIG["warning_color"], 3)
+            warning_y += 50
     
     return image
 
@@ -86,6 +135,62 @@ def draw_lanes(image, lanes, color=(0, 255, 0), thickness=5):
         if lane is not None and len(lane) == 4:
             cv2.line(image, (int(lane[0]), int(lane[1])), 
                     (int(lane[2]), int(lane[3])), color, thickness)
+    
+    return image
+
+
+def draw_lane_lines_hough(image, lane_info, config=None):
+    """
+    Hough-based lane detector için çizim fonksiyonu.
+    Görsel referansına göre: Her iki şerit çizgisi MAVİ ve kalın.
+    
+    Args:
+        image: Input frame
+        lane_info: LaneInfo object (from lane_detector_hough)
+        config: Visualization config (opsiyonel)
+        
+    Returns:
+        Image with lane lines drawn
+    """
+    if not lane_info.detected:
+        return image
+    
+    # Config yoksa varsayılan (görsel referansına göre: mavi ve kalın)
+    if config is None:
+        config = {
+            'left_color': (255, 0, 0),    # Mavi (BGR)
+            'right_color': (255, 0, 0),   # Mavi (BGR)
+            'center_color': (0, 255, 0),  # Yeşil (kullanılmıyor)
+            'line_thickness': 12,          # Kalın çizgiler
+            'show_center': False          # Merkez çizgi yok
+        }
+    
+    # Sol şerit çiz (MAVİ)
+    if lane_info.left_line is not None:
+        (x1, y1), (x2, y2) = lane_info.left_line
+        cv2.line(image, (x1, y1), (x2, y2), 
+                config.get('left_color', (255, 0, 0)), 
+                config.get('line_thickness', 12))
+    
+    # Sağ şerit çiz (MAVİ)
+    if lane_info.right_line is not None:
+        (x1, y1), (x2, y2) = lane_info.right_line
+        cv2.line(image, (x1, y1), (x2, y2), 
+                config.get('right_color', (255, 0, 0)), 
+                config.get('line_thickness', 12))
+    
+    # Merkez çizgi çiz (opsiyonel, varsayılan kapalı)
+    if config.get('show_center', False) and lane_info.center_line is not None:
+        (x1, y1), (x2, y2) = lane_info.center_line
+        cv2.line(image, (x1, y1), (x2, y2), 
+                config.get('center_color', (0, 255, 0)), 
+                config.get('line_thickness', 12) // 2)
+    
+    # Confidence göster (debug için)
+    if config.get('show_debug', False):
+        cv2.putText(image, f"Lane Conf: {lane_info.confidence:.2f}", 
+                   (10, image.shape[0] - 10),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
     
     return image
 

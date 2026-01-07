@@ -11,5 +11,7 @@ scipy>=1.11.0
 # Additional utilities
 tqdm>=4.65.0
 pyyaml>=6.0
-yt-dlp>=2023.10.7  # YouTube video download
+yt-dlp
+kaggle
+huggingface_hub>=2023.10.7  # YouTube video download
 

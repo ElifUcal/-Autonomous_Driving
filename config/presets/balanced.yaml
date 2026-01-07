@@ -1,0 +1,150 @@
+preset: balanced
+
+runtime:
+  target_fps: 25
+  threaded_reader: true
+  resize:
+    enabled: true
+    width: 960
+
+debug:
+  enabled: false
+  show_fps: true
+  show_hud: true
+  show_rois: false
+  show_lane_debug: false
+  show_light_debug: false
+
+lane:
+  enabled: true
+  mode: hough_legacy  # Options: "hough_legacy" | "v2_sliding_window"
+  roi_y_start: 0.55
+  
+  # === HOUGH LEGACY MODE CONFIG ===
+  hough:
+    # ROI Polygon: normalize ratios (0-1) for resolution independence
+    # Format: [[x_ratio, y_ratio], ...] clockwise from bottom-left
+    roi_polygon:
+      - [0.1, 1.0]    # Bottom-left
+      - [0.45, 0.6]   # Top-left
+      - [0.55, 0.6]   # Top-right
+      - [0.9, 1.0]    # Bottom-right
+    
+    # Canny Edge Detection
+    canny_low: 50
+    canny_high: 150
+    
+    # Hough Transform
+    hough_rho: 1
+    hough_threshold: 50
+    hough_min_line_len: 50
+    hough_max_line_gap: 150
+    
+    # Slope Filtering
+    min_slope: 0.3   # Minimum absolute slope (filter out horizontal lines)
+    max_slope: 3.0   # Maximum absolute slope (filter out vertical lines)
+    
+    # Noise Filtering
+    z_score_threshold: 2.0  # Z-score threshold for outlier removal
+    
+    # Single Lane Fallback
+    single_lane_offset_ratio: 0.15  # Assume lane width = 15% of frame width
+    
+    # Visualization
+    left_color: [255, 0, 0]    # Blue (BGR) - same as right
+    right_color: [255, 0, 0]   # Blue (BGR)
+    center_color: [0, 255, 0]  # Green (BGR) - not shown by default
+    line_thickness: 12         # Thicker lines like in the reference image
+    show_center: false         # No center line overlay
+    show_debug: false
+  
+  # === V2 SLIDING WINDOW MODE CONFIG (legacy) ===
+  clahe:
+    enabled: true
+    clip_limit: 2.0
+    tile_grid_size: [8, 8]
+  sobel:
+    enabled: true
+    thresh: [25, 110]
+  color:
+    white_l_thresh: 205
+    yellow_h_thresh: [15, 35]
+    yellow_s_thresh: [90, 255]
+  morph:
+    kernel: [5, 5]
+    close_iter: 1
+    open_iter: 1
+  perspective:
+    src: [[200, 720], [580, 460], [700, 460], [1100, 720]]
+    dst: [[300, 720], [300, 0], [980, 0], [980, 720]]
+  sliding_window:
+    nwindows: 9
+    margin: 90
+    minpix: 50
+  recovery:
+    enabled: true
+    margin: 70
+  smoothing:
+    ema_alpha: 0.2
+    outlier_max_jump_px: 150
+  
+  # === COMMON CONFIG ===
+  meters:
+    xm_per_pix: 0.005285
+    ym_per_pix: 0.041666
+  draw:
+    lane_color: [255, 255, 255]
+    thickness: 6
+    fill: false
+    center_line: false
+
+traffic_light:
+  enabled: true
+  model: yolov8n.pt
+  imgsz_small: 640
+  imgsz_large: 1280
+  conf: 0.30
+  iou: 0.5
+  infer_every: 1
+  roi:
+    # upper-middle + junction band (configurable ratios)
+    focus_box: [0.25, 0.05, 0.75, 0.65]
+  hsv_verify:
+    enabled: true
+    min_coverage: 0.035
+    sat_min: 90
+    val_min: 90
+    bbox_center_crop: 0.25
+  tracking:
+    enabled: true
+    hold_frames: 15
+    iou_match: 0.3
+    state_window: 7
+    hysteresis_frames: 2
+  candidate:
+    min_red_coverage: 0.0025
+
+signs:
+  enabled: true
+  model: yolov8n.pt
+  imgsz: 640
+  conf: 0.4
+  iou: 0.45
+  infer_every: 3
+  classes: [11]
+  speed_limit_mode: unsupported
+  speed_hold_frames: 60
+  tracking:
+    stop_hold_frames: 10
+    stop_iou_match: 0.25
+
+objects:
+  enabled: true
+  model: yolov8n.pt
+  imgsz: 640
+  conf: 0.5
+  iou: 0.45
+  infer_every: 3
+  classes: [0, 1, 2, 3, 5, 7]
+
+

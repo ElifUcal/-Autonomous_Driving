@@ -22,10 +22,10 @@ class DecisionEngine:
     
     def process(self, lane_info, sign_info, detection_info):
         """
-        Main decision processing function
+        Main decision processing function (NO LANE DETECTION - simplified)
         
         Args:
-            lane_info: Information from lane detection module
+            lane_info: None (lane detection removed)
             sign_info: Information from traffic sign detection module
             detection_info: Information from object detection module
             
@@ -36,56 +36,75 @@ class DecisionEngine:
         self.frame_count += 1
         warnings = []
         
-        # 1. Check lane departure
-        if lane_info and lane_info.get("departure", False):
-            offset = lane_info.get("offset", 0)
-            if abs(offset) > DECISION_CONFIG["lane_departure_threshold"]:
-                warning = "Şeride Dön" if not self._is_cooldown("lane_departure") else None
-                if warning:
-                    warnings.append(warning)
-                    self._set_cooldown("lane_departure")
-        
-        # 2. Check traffic light
+        # 1. Check traffic light (RED/YELLOW/GREEN/UNKNOWN)
         if sign_info and sign_info.get("traffic_light_state"):
-            light_state = sign_info["traffic_light_state"]
-            if light_state == "red":
-                warning = "Kırmızı Işık - Dur" if not self._is_cooldown("red_light") else None
+            light_state = sign_info["traffic_light_state"].upper()
+            
+            if light_state == "RED":
+                warning = "KIRMIZI IŞIK – DUR" if not self._is_cooldown("red_light") else None
                 if warning:
                     warnings.append(warning)
                     self._set_cooldown("red_light")
-            elif light_state == "yellow":
-                warning = "Sarı Işık - Hazır Ol" if not self._is_cooldown("yellow_light") else None
+            elif light_state == "YELLOW":
+                warning = "SARI – HAZIR OL" if not self._is_cooldown("yellow_light") else None
                 if warning:
                     warnings.append(warning)
                     self._set_cooldown("yellow_light")
+            elif light_state == "GREEN":
+                warning = "YEŞİL – DEVAM" if not self._is_cooldown("green_light") else None
+                # Green is informational, not urgent - don't spam
+                # if warning:
+                #     warnings.append(warning)
+            elif light_state == "UNKNOWN":
+                if len(sign_info.get("traffic_lights", [])) > 0:
+                    warning = "IŞIK VAR – DİKKAT" if not self._is_cooldown("unknown_light") else None
+                    if warning:
+                        warnings.append(warning)
+                        self._set_cooldown("unknown_light")
         
-        # 3. Check stop sign
+        # 2. Check stop sign
         if sign_info and sign_info.get("stop_sign", False):
-            warning = "Dur İşareti" if not self._is_cooldown("stop_sign") else None
+            warning = "DUR İŞARETİ – DUR" if not self._is_cooldown("stop_sign") else None
             if warning:
                 warnings.append(warning)
                 self._set_cooldown("stop_sign")
         
-        # 4. Check speed limit
-        if sign_info and sign_info.get("speed_limit"):
-            # In real system, compare with current speed
-            speed_limit = sign_info["speed_limit"]
-            # warnings.append(f"Hız Sınırı: {speed_limit} km/h")  # Info only
+        # 3. Check speed limit (informational only, no warning)
+        speed_limit = None
+        if sign_info:
+            speed_limit = sign_info.get("speed_limit")
+            if speed_limit is None:
+                speed_limit = "Unsupported"  # COCO doesn't support speed limit signs
         
-        # 5. Check close objects (vehicles, pedestrians)
+        # 4. Check close objects (vehicles, pedestrians, bicycles)
+        nearest_objects = {
+            "cars": 0,
+            "pedestrians": 0,
+            "bicycles": 0
+        }
+        
         if detection_info:
+            # Count nearest objects
+            vehicles = detection_info.get("vehicles", [])
+            pedestrians = detection_info.get("pedestrians", [])
+            bicycles = detection_info.get("bicycles", [])
+            
+            nearest_objects["cars"] = len(vehicles)
+            nearest_objects["pedestrians"] = len(pedestrians)
+            nearest_objects["bicycles"] = len(bicycles)
+            
             # Check closest vehicle distance
             if detection_info.get("closest_vehicle"):
                 vehicle = detection_info["closest_vehicle"]
-                distance = vehicle["distance"]
+                distance = vehicle.get("distance", 999)
                 
                 if distance < 10:
-                    warning = "Hız Düşür - Ön Araç Çok Yakın" if not self._is_cooldown("close_vehicle") else None
+                    warning = "ÖN ARAÇ ÇOK YAKIN – HIZ DÜŞÜR" if not self._is_cooldown("close_vehicle") else None
                     if warning:
                         warnings.append(warning)
                         self._set_cooldown("close_vehicle")
                 elif distance < 20:
-                    warning = "Ön Araç Yakın - Dikkatli Sür" if not self._is_cooldown("near_vehicle") else None
+                    warning = "ÖN ARAÇ YAKIN – DİKKATLİ SÜR" if not self._is_cooldown("near_vehicle") else None
                     if warning:
                         warnings.append(warning)
                         self._set_cooldown("near_vehicle")
@@ -93,26 +112,33 @@ class DecisionEngine:
             # Check closest pedestrian
             if detection_info.get("closest_pedestrian"):
                 pedestrian = detection_info["closest_pedestrian"]
-                distance = pedestrian["distance"]
+                distance = pedestrian.get("distance", 999)
                 
                 if distance < 15:
-                    warning = "Yaya Tespit Edildi - Yavaşla" if not self._is_cooldown("pedestrian") else None
+                    warning = "YAYA TESPİT EDİLDİ – YAVAŞLA" if not self._is_cooldown("pedestrian") else None
                     if warning:
                         warnings.append(warning)
                         self._set_cooldown("pedestrian")
+            
+            # Check closest bicycle
+            if detection_info.get("closest_bicycle"):
+                bicycle = detection_info["closest_bicycle"]
+                distance = bicycle.get("distance", 999)
+                
+                if distance < 10:
+                    warning = "BİSİKLET YAKIN – DİKKAT" if not self._is_cooldown("bicycle") else None
+                    if warning:
+                        warnings.append(warning)
+                        self._set_cooldown("bicycle")
         
-        # 6. Combined warnings (high priority)
-        # Example: Red light + vehicle moving forward
-        warning = None
-
-        if (sign_info and sign_info.get("traffic_light_state") == "red" and
-            detection_info and detection_info.get("vehicles")):
-            warning = "RED_LIGHT_VEHICLE_AHEAD"
+        # Build info dictionary
         info = {
-            "lane_offset": lane_info.get("offset", 0) if lane_info else 0,
-            "speed_limit": sign_info.get("speed_limit") if sign_info else None,
+            "speed_limit": speed_limit,
             "traffic_light": sign_info.get("traffic_light_state") if sign_info else None,
-            "warning": warning
+            "nearest_objects": nearest_objects,
+            "vehicles_count": nearest_objects["cars"],
+            "pedestrians_count": nearest_objects["pedestrians"],
+            "bicycles_count": nearest_objects["bicycles"]
         }
         
         return warnings, info

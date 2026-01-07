@@ -8,6 +8,11 @@ import numpy as np
 from ultralytics import YOLO
 from config import OBJECT_DETECTION_CONFIG
 
+try:
+    import torch
+except Exception:
+    torch = None
+
 
 class ObjectDetector:
     """
@@ -47,6 +52,15 @@ class ObjectDetector:
         self.confidence_threshold = OBJECT_DETECTION_CONFIG["confidence_threshold"]
         self.iou_threshold = OBJECT_DETECTION_CONFIG["iou_threshold"]
         self.target_classes = OBJECT_DETECTION_CONFIG["classes"]
+        self.infer_every = int(OBJECT_DETECTION_CONFIG.get("infer_every", 1))
+        self.imgsz = int(OBJECT_DETECTION_CONFIG.get("imgsz", 640))
+
+        self.frame_idx = 0
+        self.last_detections = []
+        self.last_detection_info = None
+
+        self.device = "cuda" if (torch is not None and torch.cuda.is_available()) else "cpu"
+        self.use_half = bool(self.device == "cuda")
         
         # Distance estimation parameters
         # These are approximations - real systems use stereo vision or LiDAR
@@ -64,15 +78,24 @@ class ObjectDetector:
             result_frame: Frame with detections annotated
             detection_info: Dictionary with detection information
         """
+        self.frame_idx += 1
         height, width = frame.shape[:2]
-        
+
+        # Speed mode: skip inference and reuse last detections
+        if self.infer_every > 1 and (self.frame_idx % self.infer_every != 0) and self.last_detection_info is not None:
+            self._draw_detections_inplace(frame, self.last_detections)
+            return frame, self.last_detection_info
+
         # Run YOLO inference
-        results = self.model(
-            frame,
+        results = self.model.predict(
+            source=frame,
             conf=self.confidence_threshold,
             iou=self.iou_threshold,
             classes=self.target_classes,
-            verbose=False
+            imgsz=self.imgsz,
+            device=self.device,
+            half=self.use_half,
+            verbose=False,
         )
         
         detections = []
@@ -153,10 +176,13 @@ class ObjectDetector:
         # Generate warnings based on distance
         detection_info["warnings"] = self._generate_distance_warnings(detection_info)
         
-        # Draw detections on frame
-        result_frame = self._draw_detections(frame, detections)
-        
-        return result_frame, detection_info
+        # Draw detections on frame (in-place)
+        self._draw_detections_inplace(frame, detections)
+
+        self.last_detections = detections
+        self.last_detection_info = detection_info
+
+        return frame, detection_info
     
     def _estimate_distance(self, bbox_height, frame_height, class_name):
         """
@@ -232,7 +258,7 @@ class ObjectDetector:
         
         return warnings
     
-    def _draw_detections(self, frame, detections):
+    def _draw_detections_inplace(self, frame, detections):
         """
         Draw object detections with bounding boxes and labels
         
@@ -243,7 +269,6 @@ class ObjectDetector:
         Returns:
             result: Frame with annotations
         """
-        result = frame.copy()
         font = cv2.FONT_HERSHEY_SIMPLEX
         
         for det in detections:
@@ -255,7 +280,7 @@ class ObjectDetector:
             
             # Choose color based on object type
             colors = {
-                "pedestrian": (0, 255, 255),  # Yellow
+                "pedestrian": (255, 255, 255),  # White (sarı okunmuyor)
                 "bicycle": (255, 165, 0),  # Orange
                 "vehicle": (0, 0, 255),  # Red
                 "other": (128, 128, 128)  # Gray
@@ -264,17 +289,17 @@ class ObjectDetector:
             
             # Draw bounding box
             thickness = 2 if distance < 30 else 1
-            cv2.rectangle(result, (x1, y1), (x2, y2), color, thickness)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, thickness)
             
             # Draw label with distance
             label = f"{class_name} {conf:.2f} ({distance:.1f}m)"
-            label_size, _ = cv2.getTextSize(label, font, 0.5, 1)
+            label_size, _ = cv2.getTextSize(label, font, 0.5, 2)
             
-            # Background for label
-            cv2.rectangle(result, (x1, y1 - label_size[1] - 5),
-                         (x1 + label_size[0], y1), color, -1)
-            cv2.putText(result, label, (x1, y1 - 5),
-                       font, 0.5, (255, 255, 255), 1)
+            # Background for label (beyaz background, siyah text - okunabilir)
+            cv2.rectangle(frame, (x1, y1 - label_size[1] - 5),
+                         (x1 + label_size[0], y1), (255, 255, 255), -1)
+            cv2.putText(frame, label, (x1, y1 - 5),
+                       font, 0.5, (0, 0, 0), 2)  # Siyah text, kalın
         
-        return result
+        return frame
 
